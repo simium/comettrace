@@ -1,0 +1,11 @@
+# Supply actual coordinates in observatory.local.toml; no defaults.
+[observatory]
+# latitude_deg = ...
+# longitude_deg = ...
+# height_m = ...
+timezone = "UTC"
+[instrument]
+name = "ZWO Seestar S30 Pro"
+[ephemeris]
+offline = true
+timeout_s = 30
