@@ -8,8 +8,9 @@ requires-python = ">=3.12"
 description = "Ephemeris-guided measurement of known comets"
 readme = "README.md"
 license = {text = "MIT"}
+dependencies = ["astropy>=6.1", "numpy>=1.26"]
 [project.optional-dependencies]
-science = ["astropy", "numpy", "scipy", "astroquery"]
+science = ["scipy", "astroquery"]
 dev = ["pytest"]
 [project.scripts]
 comettrace = "comettrace.cli:main"
