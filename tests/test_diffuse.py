@@ -87,7 +87,7 @@ def test_insufficient_controls():
 
 def test_coverage_strata():
     data, rms, mask = field()
-    mask[250:263, 254:258] |= 2
+    mask[252:261, 255:258] |= 2
     result, _ = analyze_scales(data, rms, mask, x=256., y=256., scales=(4.,),
                                search_radius=24., control_radius=245.)
     forced = result[0]["forced"]
