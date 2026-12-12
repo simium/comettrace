@@ -333,6 +333,52 @@ def _inject(args: argparse.Namespace) -> int:
     return 0
 
 
+def _register(args: argparse.Namespace) -> int:
+    try:
+        from comettrace.registration import analyze_registration, write_aligned, write_preview
+        from comettrace.fitsio import sha256_file
+        from astropy.wcs import NoConvergence
+    except ImportError as exc:
+        print(f"Registration dependencies unavailable: {exc}; install .[science]", file=sys.stderr)
+        return 3
+    try:
+        paths = [p for p in (args.output, args.products, args.preview) if p is not None]
+        if len({p.resolve() for p in paths}) != len(paths):
+            raise ValueError("Output paths must be distinct")
+        for path in paths:
+            if path.exists() or path.is_symlink():
+                raise ValueError(f"Output already exists: {path}")
+        report, products, header = analyze_registration(
+            args.reference, args.moving, reference_maps=args.reference_maps,
+            moving_maps=args.moving_maps, match_radius=args.match_radius,
+            star_threshold=args.star_threshold, exclude_radius=args.exclude_radius,
+            seed=args.seed, max_p90=args.max_holdout_p90,
+            render_maps=args.products is not None or args.preview is not None)
+        report["software_version"] = version("comettrace")
+        report["products"] = {}
+        if products is not None:
+            if args.products is not None:
+                write_aligned(args.products, products, header, report)
+                report["products"]["fits"] = {"path": str(args.products), "sha256": sha256_file(args.products)}
+            if args.preview is not None:
+                write_preview(args.preview, products, report)
+                report["products"]["preview"] = {"path": str(args.preview), "sha256": sha256_file(args.preview)}
+        output = json.dumps(report, indent=2, allow_nan=False) + "\n"
+        if args.output is None:
+            print(output, end="")
+        else:
+            args.output.parent.mkdir(parents=True, exist_ok=True)
+            with args.output.open("x", encoding="utf-8") as stream:
+                stream.write(output)
+        if report["fit"]["status"] != "accepted":
+            print("Registration rejected by quality gates; no aligned products written", file=sys.stderr)
+            return 3
+    except (OSError, ValueError, TypeError, KeyError, AttributeError, NoConvergence) as exc:
+        print(f"Registration error: {exc}", file=sys.stderr)
+        return 3
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Known comet measurement toolkit")
     parser.add_argument("--version", action="version", version=version("comettrace"))
@@ -428,7 +474,22 @@ def main(argv: list[str] | None = None) -> int:
     inject.add_argument("--diffuse-control-radius", type=float, default=960.)
     inject.add_argument("--threshold", type=float, default=5.)
     inject.add_argument("--output", type=Path, help="New injection experiment JSON")
+    register = commands.add_parser("register", help="Refine cross-night star alignment on reference grid")
+    register.add_argument("--reference", type=Path, required=True, help="Reference background JSON")
+    register.add_argument("--moving", type=Path, required=True, help="Moving background JSON")
+    register.add_argument("--reference-maps", type=Path)
+    register.add_argument("--moving-maps", type=Path)
+    register.add_argument("--match-radius", type=float, default=5.)
+    register.add_argument("--star-threshold", type=float, default=12.)
+    register.add_argument("--exclude-radius", type=float, default=64.)
+    register.add_argument("--seed", type=int, default=42)
+    register.add_argument("--max-holdout-p90", type=float, default=1.5)
+    register.add_argument("--output", type=Path, help="New registration JSON")
+    register.add_argument("--products", type=Path, help="New aligned multi-extension FITS")
+    register.add_argument("--preview", type=Path, help="New paired PNG")
     args = parser.parse_args(argv)
+    if args.command == "register":
+        return _register(args)
     if args.command == "inject":
         return _inject(args)
     if args.command == "diffuse":

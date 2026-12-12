@@ -2,7 +2,7 @@
 
 Open-source ephemeris-guided measurement of known comets in astronomical FITS images.
 
-**Status:** development preview; FITS inspection only. No comet detection yet.
+**Status:** development preview; ephemeris-guided source detection, vetting and relative registration. No confirmed comet detection.
 
 ```sh
 python3.12 -m venv .venv
@@ -36,3 +36,7 @@ See [diffuse detection](docs/diffuse.md) for masked filtering and coverage-strat
 ### Synthetic source injection
 
 See [paired injection experiments](docs/injection.md) for the offline `inject` command and its interpretation limits.
+
+### Relative registration
+
+See [star registration](docs/registration.md) for the offline `register` command, holdout checks and aligned FITS products.
