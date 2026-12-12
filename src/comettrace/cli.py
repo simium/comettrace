@@ -99,6 +99,45 @@ def _ephemeris(args: argparse.Namespace) -> int:
     return 0
 
 
+def _project(args: argparse.Namespace) -> int:
+    from comettrace.astrometry.projection import project_report
+    from astropy.wcs import NoConvergence
+
+    try:
+        paths = [p for p in (args.output, args.overlay, args.roi) if p is not None]
+        if len({p.resolve() for p in paths}) != len(paths):
+            raise ValueError("Output paths must be distinct")
+        for path in paths:
+            if path.exists() or path.is_symlink():
+                raise ValueError(f"Output already exists: {path}")
+        report, full, roi = project_report(
+            args.ephemeris, image_path=args.image, hdu_index=args.hdu,
+            roi_radius=args.roi_radius, low=args.low_percentile,
+            high=args.high_percentile, strength=args.asinh_strength,
+            render=args.overlay is not None or args.roi is not None)
+        report["software_version"] = version("comettrace")
+        report["products"] = {"overlay": str(args.overlay) if args.overlay else None,
+                              "roi": str(args.roi) if args.roi and roi is not None else None}
+        if args.roi is not None and roi is None:
+            print("Predicted position is outside the image; no ROI written", file=sys.stderr)
+        output = json.dumps(report, indent=2, allow_nan=False) + "\n"
+        for path, product in ((args.overlay, full), (args.roi, roi)):
+            if path is not None and product is not None:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                with path.open("xb") as stream:
+                    product.save(stream, format="PNG")
+        if args.output is None:
+            print(output, end="")
+        else:
+            args.output.parent.mkdir(parents=True, exist_ok=True)
+            with args.output.open("x", encoding="utf-8") as stream:
+                stream.write(output)
+    except (OSError, ValueError, TypeError, KeyError, AttributeError, NoConvergence) as exc:
+        print(f"Projection error: {exc}", file=sys.stderr)
+        return 3
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Known comet measurement toolkit")
     parser.add_argument("--version", action="version", version=version("comettrace"))
@@ -123,7 +162,20 @@ def main(argv: list[str] | None = None) -> int:
     eph.add_argument("--allow-provisional-epoch", action="store_true")
     eph.add_argument("--fetch", action="store_true", help="Authorize sending epochs and observer location to JPL")
     eph.add_argument("--output", type=Path, help="New JSON report (will not overwrite)")
+    project = commands.add_parser("project", help="Project a stack ephemeris through its existing WCS")
+    project.add_argument("--ephemeris", type=Path, required=True)
+    project.add_argument("--image", type=Path, help="Override image path; SHA-256 must match")
+    project.add_argument("--hdu", type=int, default=0, help="Image HDU index (default 0)")
+    project.add_argument("--roi-radius", type=int, default=64)
+    project.add_argument("--low-percentile", type=float, default=1)
+    project.add_argument("--high-percentile", type=float, default=99.8)
+    project.add_argument("--asinh-strength", type=float, default=10)
+    project.add_argument("--output", type=Path, help="New JSON report")
+    project.add_argument("--overlay", type=Path, help="New full-resolution PNG")
+    project.add_argument("--roi", type=Path, help="New native-resolution ROI PNG")
     args = parser.parse_args(argv)
+    if args.command == "project":
+        return _project(args)
     if args.command == "ephemeris":
         return _ephemeris(args)
     if args.command == "sequence":
