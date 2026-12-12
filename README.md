@@ -48,3 +48,7 @@ See [blink comparison](docs/blink.md) for offline GIF and standalone HTML viewer
 ### Experimental difference imaging
 
 See [difference imaging](docs/difference.md) for the offline `difference` command, relative flux and Gaussian PSF matching, and held-out subtraction checks.
+
+### Comet-centered nightly stacking
+
+See [comet-centered stacking](docs/cometstack.md) for the offline `cometstack` command and paired empirical aperture measurements.
