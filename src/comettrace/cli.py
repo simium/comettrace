@@ -84,7 +84,7 @@ def _ephemeris(args: argparse.Namespace) -> int:
             raise ValueError(f"Output already exists: {args.output}")
         report = predict(args.sequence, args.config, args.cache_dir, comet=args.comet,
                          record=args.record, allow_provisional=args.allow_provisional_epoch,
-                         fetch=args.fetch)
+                         fetch=args.fetch, frames_only=args.frames_only)
         report["software_version"] = version("comettrace")
         output = json.dumps(report, indent=2, allow_nan=False) + "\n"
         if args.output is None:
@@ -159,7 +159,10 @@ def main(argv: list[str] | None = None) -> int:
     eph.add_argument("--sequence", required=True, type=Path)
     eph.add_argument("--config", type=Path, default=Path("config/observatory.local.toml"))
     eph.add_argument("--cache-dir", type=Path, default=Path(".cache/horizons"))
-    eph.add_argument("--allow-provisional-epoch", action="store_true")
+    epoch_mode = eph.add_mutually_exclusive_group()
+    epoch_mode.add_argument("--allow-provisional-epoch", action="store_true")
+    epoch_mode.add_argument("--frames-only", action="store_true",
+                            help="Explicitly omit stack predictions; retain frame epochs and timing flags")
     eph.add_argument("--fetch", action="store_true", help="Authorize sending epochs and observer location to JPL")
     eph.add_argument("--output", type=Path, help="New JSON report (will not overwrite)")
     project = commands.add_parser("project", help="Project a stack ephemeris through its existing WCS")

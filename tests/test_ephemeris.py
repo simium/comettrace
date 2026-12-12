@@ -121,3 +121,39 @@ def test_cli_offline(inputs, capsys):
                  "--config", str(config), "--cache-dir", str(cache),
                  "--allow-provisional-epoch"]) == 3
     assert "Offline cache miss" in capsys.readouterr().err
+
+
+def test_frames_only_inconclusive_stack(inputs, monkeypatch):
+    sequence, _, _ = inputs
+    source = json.loads(sequence.read_text())
+    source["sequence"]["stack"].update(membership_status="inconclusive",
+                                        candidate_effective_epoch_utc=None)
+    source["sequence"]["flags"].append("overlapping_nominal_exposures")
+    sequence.write_text(json.dumps(source))
+    with pytest.raises(ValueError, match="No consistent"):
+        eph.predict(*inputs, comet="C/2025 K1", allow_provisional=True)
+    def fake(request, timeout):
+        return {"rows": [{"epoch_utc": t, "targetname": "C/2025 K1 (Example)",
+                          "ra_deg": 15., "dec_deg": -20.} for t in request["epochs_utc"]]}
+    monkeypatch.setattr(eph, "fetch_horizons", fake)
+    options = dict(comet="C/2025 K1", frames_only=True)
+    first = eph.predict(*inputs, **options, fetch=True)
+    second = eph.predict(*inputs, **options)
+    assert second["cache_hit"]
+    assert first["predictions"] == second["predictions"]
+    assert [r["kind"] for r in second["predictions"]] == ["frame"]
+    assert "stack_prediction_explicitly_omitted" in second["flags"]
+    assert "overlapping_nominal_exposures" in second["flags"]
+
+
+def test_frames_only_mutually_exclusive(inputs):
+    with pytest.raises(ValueError, match="mutually exclusive"):
+        eph.predict(*inputs, comet="C/2025 K1", frames_only=True, allow_provisional=True)
+
+
+def test_cli_frames_only_offline(inputs, capsys):
+    sequence, config, cache = inputs
+    assert main(["ephemeris", "--comet", "C/2025 K1", "--sequence", str(sequence),
+                 "--config", str(config), "--cache-dir", str(cache),
+                 "--frames-only"]) == 3
+    assert "Offline cache miss" in capsys.readouterr().err
