@@ -104,3 +104,39 @@ def test_cli(tmp_path, capsys):
     assert main(["sequence", str(source), "--output", str(target)]) == 3
     assert main(["sequence", str(source)]) == 0
     assert json.loads(capsys.readouterr().out)["sequence"]["frame_count"] == 2
+
+
+@pytest.mark.parametrize("stamp,relationship", [
+    ("2026-01-01T00:00:40", "last_frame_start"),
+    ("2026-01-01T00:00:00", "first_frame_start"),
+    ("2026-01-01T00:01:00", "last_frame_nominal_end"),
+    ("2026-01-01T00:01:00.300000", "last_frame_recorded_date_exp"),
+    ("2026-01-01T00:01:20.050000", "next_cadence_compatible"),
+    ("2026-01-01T00:01:13", "unclassified"),
+    (None, "unknown"),
+])
+def test_stack_timestamp_relationship(stamp, relationship):
+    r = report()
+    r["observations"][0]["timing"]["date_exp"] = "2026-01-01T00:01:00.300000"
+    r["observations"][1]["timing"]["date_obs"] = stamp
+    stack = analyze_sequence(r)["stack"]
+    diagnostics = stack["timestamp_diagnostics"]
+    assert diagnostics["relationship"] == relationship
+    assert diagnostics["cadence_match_tolerance_s"] == 0.1
+    assert stack["effective_epoch_utc"] is None
+    if relationship != "last_frame_start":
+        assert stack["membership_status"] == "inconclusive"
+        assert stack["candidate_effective_epoch_utc"] is None
+
+
+def test_small_overlap_still_inconclusive():
+    r = report()
+    r["observations"][2]["timing"]["exposure_s"] = 40.040501
+    r["observations"][2]["timing"]["date_exp"] = "2026-01-01T00:00:40.300000"
+    result = analyze_sequence(r)
+    assert result["nominal_overlap_count"] == 1
+    detail = result["nominal_overlaps"][0]
+    assert detail["nominal_overlap_s"] == pytest.approx(0.040501)
+    assert detail["recorded_date_exp_overlap_s"] == pytest.approx(0.3)
+    assert result["stack"]["membership_status"] == "inconclusive"
+    assert result["nominal_duty_cycle"] is None

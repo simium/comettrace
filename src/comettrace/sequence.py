@@ -72,6 +72,44 @@ def _exposure(record: dict) -> Exposure:
     return Exposure(path, digest, start, midpoint, duration, end)
 
 
+def _stack_timestamp_diagnostics(timing: dict, frames: list[Exposure],
+                                 cadence: float | None) -> dict:
+    """Describe timestamp compatibility, not physical stack membership."""
+    exact_tolerance = 1e-6
+    cadence_tolerance = 0.1  # Diagnostic only, never used to approve membership.
+    result = {"relationship": "unknown", "matching_references": [],
+              "offset_from_last_frame_s": None, "median_cadence_s": cadence,
+              "cadence_residual_s": None, "offset_from_first_frame_s": None,
+              "offset_from_last_nominal_end_s": None,
+              "offset_from_last_recorded_date_exp_s": None,
+              "exact_match_tolerance_s": exact_tolerance,
+              "cadence_match_tolerance_s": cadence_tolerance}
+    try:
+        start = _time(timing.get("date_obs"), _scale(timing))
+    except ValueError:
+        return result
+    last = frames[-1]
+    offset = float((start - last.start).sec)
+    first = float((start - frames[0].start).sec)
+    nominal = offset - last.duration_s
+    recorded = (float((start - last.recorded_end).sec)
+                if last.recorded_end is not None else None)
+    residual = offset - cadence if cadence is not None else None
+    references = [("last_frame_start", offset), ("first_frame_start", first),
+                  ("last_frame_nominal_end", nominal),
+                  ("last_frame_recorded_date_exp", recorded)]
+    matches = [name for name, difference in references
+               if difference is not None and abs(difference) <= exact_tolerance]
+    if residual is not None and offset > 0 and abs(residual) <= cadence_tolerance:
+        matches.append("next_cadence_compatible")
+    result.update(relationship=matches[0] if matches else "unclassified",
+                  matching_references=matches, offset_from_last_frame_s=offset,
+                  offset_from_first_frame_s=first, offset_from_last_nominal_end_s=nominal,
+                  offset_from_last_recorded_date_exp_s=recorded,
+                  cadence_residual_s=residual)
+    return result
+
+
 def analyze_sequence(report: dict, *, long_interval_s: float = 25.0) -> dict:
     """One report is one user-selected candidate acquisition, never proof of membership."""
     threshold = _positive(long_interval_s, "Long interval threshold")
@@ -107,7 +145,15 @@ def analyze_sequence(report: dict, *, long_interval_s: float = 25.0) -> dict:
     midpoints = [float((f.midpoint - origin).sec) for f in frames]
     integrated = math.fsum(durations)
     span = max(s + d for s, d in zip(starts, durations))
-    overlaps = any(delta + 1e-6 < duration for delta, duration in zip(intervals, durations))
+    overlap_details = [
+        {"before": frames[i].path, "after": frames[i+1].path,
+         "start_interval_s": d, "nominal_overlap_s": durations[i] - d,
+         "recorded_date_exp_overlap_s": (
+             float((frames[i].recorded_end - frames[i+1].start).sec)
+             if frames[i].recorded_end is not None else None)}
+        for i, d in enumerate(intervals) if d + 1e-6 < durations[i]
+    ]
+    overlaps = bool(overlap_details)
     mean_offset = math.fsum(m * d for m, d in zip(midpoints, durations)) / integrated
     mean_epoch = (origin + TimeDelta(mean_offset, format="sec")).utc.isot
     flags = ["exposure_duration_weights_not_verified_stack_weights",
@@ -156,6 +202,8 @@ def analyze_sequence(report: dict, *, long_interval_s: float = 25.0) -> dict:
             "path": record["path"], "sha256": record["sha256"], "hdu_index": record["hdu_index"],
             "membership_status": status, "issues": issues,
             "date_obs_matches_last_frame": last_match,
+            "timestamp_diagnostics": _stack_timestamp_diagnostics(
+                t, frames, median(intervals) if intervals else None),
             "candidate_effective_epoch_utc": mean_epoch if not issues else None,
             "effective_epoch_utc": None, "epoch_uncertainty_s": None,
             "weighting": "exposure_duration_assumed",
@@ -174,6 +222,8 @@ def analyze_sequence(report: dict, *, long_interval_s: float = 25.0) -> dict:
         "long_interval_threshold_s": threshold,
         "long_interval_count": len(gaps),
         "long_intervals": gaps,
+        "nominal_overlap_count": len(overlap_details),
+        "nominal_overlaps": overlap_details,
         "exposure_weighted_mean_epoch_utc": mean_epoch,
         "epoch_uncertainty_s": None,
         "frames": [{"path": f.path, "sha256": f.sha256, "start_utc": f.start.utc.isot,

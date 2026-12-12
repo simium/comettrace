@@ -80,7 +80,9 @@ def _check_target(target: str, designation: str) -> None:
         raise ValueError(f"Horizons target {target!r} does not match {designation!r}; select the exact fragment")
 
 
-def sequence_epochs(path: Path, *, allow_provisional: bool) -> tuple[str, list[dict], list[str]]:
+def sequence_epochs(path: Path, *, allow_provisional: bool, frames_only: bool = False) -> tuple[str, list[dict], list[str]]:
+    if frames_only and allow_provisional:
+        raise ValueError("frames_only and allow_provisional are mutually exclusive")
     raw = path.read_bytes()
     report = json.loads(raw)
     if report["schema_version"] != 1:
@@ -92,7 +94,7 @@ def sequence_epochs(path: Path, *, allow_provisional: bool) -> tuple[str, list[d
     if not entries or len(entries) != seq["frame_count"]:
         raise ValueError("Empty or inconsistent sequence")
     stack = seq.get("stack")
-    if stack is not None:
+    if stack is not None and not frames_only:
         epoch = stack.get("effective_epoch_utc")
         status = "reported_stack_epoch"
         if epoch is None:
@@ -104,7 +106,12 @@ def sequence_epochs(path: Path, *, allow_provisional: bool) -> tuple[str, list[d
             status = "provisional_stack_epoch"
         entries.append({"kind": "stack", "path": stack["path"], "sha256": stack["sha256"],
                         "epoch_utc": _epoch(epoch), "epoch_status": status})
-    return _sha(raw), entries, list(seq["flags"])
+    flags = list(seq["flags"])
+    if frames_only:
+        flags.append("individual_frames_only_requested")
+        if stack is not None:
+            flags.append("stack_prediction_explicitly_omitted")
+    return _sha(raw), entries, flags
 
 
 def _optional(row, column: str) -> float | None:
@@ -214,12 +221,12 @@ def _cached(request: dict, cache_dir: Path, *, fetch: bool, timeout: float) -> t
 
 def predict(sequence: Path, config: Path, cache_dir: Path, *, comet: str,
             record: int | None = None, allow_provisional: bool = False,
-            fetch: bool = False) -> dict:
+            fetch: bool = False, frames_only: bool = False) -> dict:
     designation = _designation(comet)
     if record is not None and (type(record) is not int or record <= 0):
         raise ValueError("Record number must be positive")
     observer, timeout = load_config(config)
-    source_hash, entries, flags = sequence_epochs(sequence, allow_provisional=allow_provisional)
+    source_hash, entries, flags = sequence_epochs(sequence, allow_provisional=allow_provisional, frames_only=frames_only)
     epochs = sorted({entry["epoch_utc"] for entry in entries})
     if len(epochs) > MAX_EPOCHS:
         raise ValueError(f"At most {MAX_EPOCHS} distinct epochs per request in this version")
