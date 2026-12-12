@@ -44,3 +44,7 @@ See [star registration](docs/registration.md) for the offline `register` command
 ### Registered blink comparison
 
 See [blink comparison](docs/blink.md) for offline GIF and standalone HTML viewers of two registered observations.
+
+### Experimental difference imaging
+
+See [difference imaging](docs/difference.md) for the offline `difference` command, relative flux and Gaussian PSF matching, and held-out subtraction checks.
