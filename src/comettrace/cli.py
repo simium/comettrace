@@ -57,6 +57,25 @@ def _inspect(args: argparse.Namespace) -> int:
     return (6 if records else 3) if errors else 0
 
 
+def _sequence(args: argparse.Namespace) -> int:
+    from comettrace.sequence import analyze_report
+
+    try:
+        report = analyze_report(args.input, long_interval_s=args.long_interval_s)
+        report["software_version"] = version("comettrace")
+        output = json.dumps(report, indent=2, allow_nan=False) + "\n"
+        if args.output is None:
+            print(output, end="")
+        else:
+            args.output.parent.mkdir(parents=True, exist_ok=True)
+            with args.output.open("x", encoding="utf-8") as stream:
+                stream.write(output)
+    except (OSError, ValueError, TypeError, KeyError, AttributeError) as exc:
+        print(f"Sequence error: {exc}", file=sys.stderr)
+        return 3
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Known comet measurement toolkit")
     parser.add_argument("--version", action="version", version=version("comettrace"))
@@ -67,7 +86,14 @@ def main(argv: list[str] | None = None) -> int:
     inspect.add_argument("--assume-utc", action="store_true", help="Assume UTC when TIMESYS is absent")
     inspect.add_argument("--format", choices=("text", "json"), default="text")
     inspect.add_argument("--output", type=Path, help="New report file (will not overwrite)")
+    sequence = commands.add_parser("sequence", help="Analyze a selected acquisition from inspection JSON")
+    sequence.add_argument("input", type=Path)
+    sequence.add_argument("--long-interval-s", type=float, default=25.0,
+                          help="Flag start-to-start intervals exceeding this threshold")
+    sequence.add_argument("--output", type=Path, help="New JSON report (will not overwrite)")
     args = parser.parse_args(argv)
+    if args.command == "sequence":
+        return _sequence(args)
     if args.command == "inspect":
         if args.hdu < 0:
             parser.error("--hdu must be non-negative")
