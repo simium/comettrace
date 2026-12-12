@@ -263,6 +263,47 @@ def _vet(args: argparse.Namespace) -> int:
     return 0
 
 
+def _diffuse(args: argparse.Namespace) -> int:
+    try:
+        from comettrace.diffuse import analyze_diffuse
+        from comettrace.fitsio import sha256_file
+        from astropy.wcs import NoConvergence
+    except ImportError as exc:
+        print(f"Diffuse dependencies unavailable: {exc}; install .[science]", file=sys.stderr)
+        return 3
+    try:
+        paths = [p for p in (args.output, args.preview) if p is not None]
+        if len({p.resolve() for p in paths}) != len(paths):
+            raise ValueError("Output paths must be distinct")
+        for path in paths:
+            if path.exists() or path.is_symlink():
+                raise ValueError(f"Output already exists: {path}")
+        report, preview = analyze_diffuse(
+            args.background, maps_path=args.maps, scales=args.scales,
+            search_radius=args.search_radius, control_radius=args.control_radius,
+            min_coverage=args.min_coverage, threshold=args.threshold,
+            max_peaks=args.max_peaks, render=args.preview is not None)
+        report["software_version"] = version("comettrace")
+        report["products"] = {}
+        if args.preview is not None:
+            args.preview.parent.mkdir(parents=True, exist_ok=True)
+            with args.preview.open("xb") as stream:
+                preview.save(stream, format="PNG")
+            report["products"]["preview"] = {"path": str(args.preview),
+                                              "sha256": sha256_file(args.preview)}
+        output = json.dumps(report, indent=2, allow_nan=False) + "\n"
+        if args.output is None:
+            print(output, end="")
+        else:
+            args.output.parent.mkdir(parents=True, exist_ok=True)
+            with args.output.open("x", encoding="utf-8") as stream:
+                stream.write(output)
+    except (OSError, ValueError, TypeError, KeyError, AttributeError, NoConvergence) as exc:
+        print(f"Diffuse error: {exc}", file=sys.stderr)
+        return 3
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Known comet measurement toolkit")
     parser.add_argument("--version", action="version", version=version("comettrace"))
@@ -334,7 +375,20 @@ def main(argv: list[str] | None = None) -> int:
     vet.add_argument("--threshold", type=float, default=5., help="Empirical reference filter score")
     vet.add_argument("--output", type=Path, help="New vetting JSON")
     vet.add_argument("--montage", type=Path, help="New paired candidate PNG montage")
+    diffuse = commands.add_parser("diffuse", help="Experimental source-masked diffuse emission search")
+    diffuse.add_argument("--background", type=Path, required=True)
+    diffuse.add_argument("--maps", type=Path, help="Relocate background FITS maps")
+    diffuse.add_argument("--scales", type=float, nargs="+", default=[4., 8., 12.])
+    diffuse.add_argument("--search-radius", type=float, default=64.)
+    diffuse.add_argument("--control-radius", type=float, default=640.)
+    diffuse.add_argument("--min-coverage", type=float, default=.6)
+    diffuse.add_argument("--threshold", type=float, default=5.)
+    diffuse.add_argument("--max-peaks", type=int, default=10)
+    diffuse.add_argument("--output", type=Path, help="New JSON report")
+    diffuse.add_argument("--preview", type=Path, help="New per-scale diagnostic PNG")
     args = parser.parse_args(argv)
+    if args.command == "diffuse":
+        return _diffuse(args)
     if args.command == "vet":
         return _vet(args)
     if args.command == "detect":

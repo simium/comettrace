@@ -28,3 +28,7 @@ See [experimental guided detection](docs/detection.md) for the offline `detect` 
 ### Cross-night candidate vetting
 
 See [cross-night vetting](docs/vetting.md) for the offline `vet` command and conservative reference-counterpart classifications.
+
+### Experimental diffuse emission search
+
+See [diffuse detection](docs/diffuse.md) for masked filtering and coverage-stratified empirical calibration.
