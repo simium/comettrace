@@ -304,6 +304,35 @@ def _diffuse(args: argparse.Namespace) -> int:
     return 0
 
 
+def _inject(args: argparse.Namespace) -> int:
+    try:
+        from comettrace.injection import analyze_injection
+        from astropy.wcs import NoConvergence
+    except ImportError as exc:
+        print(f"Injection dependencies unavailable: {exc}; install .[science]", file=sys.stderr)
+        return 3
+    try:
+        if args.output is not None and (args.output.exists() or args.output.is_symlink()):
+            raise ValueError(f"Output already exists: {args.output}")
+        report = analyze_injection(
+            args.background, image_path=args.image, profiles=args.profiles,
+            amplitudes=args.peak_rms, trials=args.trials, seed=args.seed,
+            position_radius=args.position_radius, compact_control_radius=args.compact_control_radius,
+            diffuse_control_radius=args.diffuse_control_radius, threshold=args.threshold)
+        report["software_version"] = version("comettrace")
+        output = json.dumps(report, indent=2, allow_nan=False) + "\n"
+        if args.output is None:
+            print(output, end="")
+        else:
+            args.output.parent.mkdir(parents=True, exist_ok=True)
+            with args.output.open("x", encoding="utf-8") as stream:
+                stream.write(output)
+    except (OSError, ValueError, TypeError, KeyError, AttributeError, NoConvergence) as exc:
+        print(f"Injection error: {exc}", file=sys.stderr)
+        return 3
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Known comet measurement toolkit")
     parser.add_argument("--version", action="version", version=version("comettrace"))
@@ -386,7 +415,22 @@ def main(argv: list[str] | None = None) -> int:
     diffuse.add_argument("--max-peaks", type=int, default=10)
     diffuse.add_argument("--output", type=Path, help="New JSON report")
     diffuse.add_argument("--preview", type=Path, help="New per-scale diagnostic PNG")
+    inject = commands.add_parser("inject", help="Run paired synthetic source recovery experiments")
+    inject.add_argument("--background", type=Path, required=True)
+    inject.add_argument("--image", type=Path, help="Relocate original FITS; SHA-256 must match")
+    inject.add_argument("--profiles", nargs="+", choices=("compact", "diffuse", "elongated"),
+                        default=["compact", "diffuse", "elongated"])
+    inject.add_argument("--peak-rms", type=float, nargs="+", default=[.5, 2., 8.])
+    inject.add_argument("--trials", type=int, default=2, help="Positions per profile and amplitude")
+    inject.add_argument("--seed", type=int, default=42)
+    inject.add_argument("--position-radius", type=float, default=48.)
+    inject.add_argument("--compact-control-radius", type=float, default=384.)
+    inject.add_argument("--diffuse-control-radius", type=float, default=960.)
+    inject.add_argument("--threshold", type=float, default=5.)
+    inject.add_argument("--output", type=Path, help="New injection experiment JSON")
     args = parser.parse_args(argv)
+    if args.command == "inject":
+        return _inject(args)
     if args.command == "diffuse":
         return _diffuse(args)
     if args.command == "vet":

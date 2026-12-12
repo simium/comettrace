@@ -32,3 +32,7 @@ See [cross-night vetting](docs/vetting.md) for the offline `vet` command and con
 ### Experimental diffuse emission search
 
 See [diffuse detection](docs/diffuse.md) for masked filtering and coverage-stratified empirical calibration.
+
+### Synthetic source injection
+
+See [paired injection experiments](docs/injection.md) for the offline `inject` command and its interpretation limits.
