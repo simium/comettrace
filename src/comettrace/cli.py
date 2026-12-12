@@ -222,6 +222,47 @@ def _detect(args: argparse.Namespace) -> int:
     return 0
 
 
+def _vet(args: argparse.Namespace) -> int:
+    try:
+        from comettrace.vetting import analyze_vetting
+        from comettrace.fitsio import sha256_file
+        from astropy.wcs import NoConvergence
+    except ImportError as exc:
+        print(f"Vetting dependencies unavailable: {exc}; install .[science]", file=sys.stderr)
+        return 3
+    try:
+        paths = [p for p in (args.output, args.montage) if p is not None]
+        if len({p.resolve() for p in paths}) != len(paths):
+            raise ValueError("Output paths must be distinct")
+        for path in paths:
+            if path.exists() or path.is_symlink():
+                raise ValueError(f"Output already exists: {path}")
+        report, preview = analyze_vetting(
+            args.detection, args.reference, detection_maps=args.detection_maps,
+            reference_maps=args.reference_maps, match_radius=args.match_radius,
+            control_radius=args.control_radius, threshold=args.threshold,
+            render=args.montage is not None)
+        report["software_version"] = version("comettrace")
+        report["products"] = {}
+        if args.montage is not None:
+            args.montage.parent.mkdir(parents=True, exist_ok=True)
+            with args.montage.open("xb") as stream:
+                preview.save(stream, format="PNG")
+            report["products"]["montage"] = {"path": str(args.montage),
+                                              "sha256": sha256_file(args.montage)}
+        output = json.dumps(report, indent=2, allow_nan=False) + "\n"
+        if args.output is None:
+            print(output, end="")
+        else:
+            args.output.parent.mkdir(parents=True, exist_ok=True)
+            with args.output.open("x", encoding="utf-8") as stream:
+                stream.write(output)
+    except (OSError, ValueError, TypeError, KeyError, AttributeError, NoConvergence) as exc:
+        print(f"Vetting error: {exc}", file=sys.stderr)
+        return 3
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Known comet measurement toolkit")
     parser.add_argument("--version", action="version", version=version("comettrace"))
@@ -283,7 +324,19 @@ def main(argv: list[str] | None = None) -> int:
     detect.add_argument("--max-candidates", type=int, default=30)
     detect.add_argument("--output", type=Path, help="New JSON report")
     detect.add_argument("--overlay", type=Path, help="New annotated search-area PNG")
+    vet = commands.add_parser("vet", help="Compare candidate sky positions against another epoch")
+    vet.add_argument("--detection", type=Path, required=True)
+    vet.add_argument("--reference", type=Path, required=True, help="Reference background JSON")
+    vet.add_argument("--detection-maps", type=Path, help="Relocate detection FITS maps")
+    vet.add_argument("--reference-maps", type=Path, help="Relocate reference FITS maps")
+    vet.add_argument("--match-radius", type=float, default=3., help="Reference pixel radius")
+    vet.add_argument("--control-radius", type=float, default=256.)
+    vet.add_argument("--threshold", type=float, default=5., help="Empirical reference filter score")
+    vet.add_argument("--output", type=Path, help="New vetting JSON")
+    vet.add_argument("--montage", type=Path, help="New paired candidate PNG montage")
     args = parser.parse_args(argv)
+    if args.command == "vet":
+        return _vet(args)
     if args.command == "detect":
         return _detect(args)
     if args.command == "background":

@@ -24,3 +24,7 @@ See [background modelling](docs/background.md) for the offline `background` comm
 ### Guided detection
 
 See [experimental guided detection](docs/detection.md) for the offline `detect` command, empirical filter scores and forced aperture measurements.
+
+### Cross-night candidate vetting
+
+See [cross-night vetting](docs/vetting.md) for the offline `vet` command and conservative reference-counterpart classifications.
