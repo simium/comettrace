@@ -2,7 +2,7 @@
 
 Open-source ephemeris-guided measurement of known comets in astronomical FITS images.
 
-**Status:** bootstrap only. No scientific commands are implemented or validated.
+**Status:** development preview; FITS inspection only. No comet detection yet.
 
 ```sh
 python3.12 -m venv .venv
@@ -10,6 +10,9 @@ source .venv/bin/activate
 pip install -e '.[dev,science]'
 comettrace --help
 pytest
+comettrace inspect observations/ --format json --output results/inspection.json
 ```
+
+See [FITS inspection](docs/fits-inspection.md) for limitations and timing assumptions.
 
 Predictions are never detections. Preserve original FITS files, distinguish observation and prediction, and require explicit network access. Keep local observatory configuration and observations out of Git. See docs for proposed scientific contracts.
