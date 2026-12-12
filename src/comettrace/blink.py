@@ -231,7 +231,7 @@ byId("play").onclick=()=>timer===null?start():stop();
 byId("switch").onclick=()=>{{stop();show(1-index);}};
 byId("speed").oninput=()=>{{byId("ms").value=byId("speed").value+" ms";if(timer!==null)start();}};
 byId("zoom").oninput=()=>{{const z=Number(byId("zoom").value)/100;byId("stage").style.width=({w}*z)+"px";byId("stage").style.height=({h}*z)+"px";byId("pct").value=byId("zoom").value+"%";}};
-byId("markers").onchange=()=>byId("overlay").hidden=!byId("markers").checked;
+byId("markers").onchange=()=>byId("overlay").toggleAttribute("hidden",!byId("markers").checked);
 document.addEventListener("keydown",e=>{{if(["INPUT","BUTTON","SELECT","TEXTAREA"].includes(e.target.tagName))return;
 if(e.code==="Space"){{e.preventDefault();timer===null?start():stop();}}
 else if(e.key==="ArrowLeft"||e.key==="ArrowRight"){{e.preventDefault();stop();show(1-index);}}}});
