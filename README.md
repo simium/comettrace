@@ -16,3 +16,7 @@ comettrace inspect observations/ --format json --output results/inspection.json
 See [FITS inspection](docs/fits-inspection.md) for limitations and timing assumptions.
 
 Predictions are never detections. Preserve original FITS files, distinguish observation and prediction, and require explicit network access. Keep local observatory configuration and observations out of Git. See docs for proposed scientific contracts.
+
+### Background modelling
+
+See [background modelling](docs/background.md) for the offline `background` command and optional FITS products.

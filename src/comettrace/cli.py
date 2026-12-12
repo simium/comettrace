@@ -138,6 +138,50 @@ def _project(args: argparse.Namespace) -> int:
     return 0
 
 
+def _background(args: argparse.Namespace) -> int:
+    try:
+        from comettrace.background import analyze_background, write_products, write_preview
+    except ImportError as exc:
+        print(f"Background dependencies unavailable: {exc}; install .[science]", file=sys.stderr)
+        return 3
+    from astropy.wcs import NoConvergence
+
+    try:
+        paths = [p for p in (args.output, args.products, args.preview) if p is not None]
+        if len({p.resolve() for p in paths}) != len(paths):
+            raise ValueError("Output paths must be distinct")
+        for path in paths:
+            if path.exists() or path.is_symlink():
+                raise ValueError(f"Output already exists: {path}")
+        report, products, header = analyze_background(
+            args.projection, image_path=args.image, box_size=args.box_size,
+            filter_size=args.filter_size, source_sigma=args.source_sigma,
+            dilation=args.dilation, protect_radius=args.protect_radius)
+        report["software_version"] = version("comettrace")
+        report["products"] = {}
+        from comettrace.fitsio import sha256_file
+        if args.products is not None:
+            write_products(args.products, products, header, report["image"]["sha256"])
+            report["products"]["fits"] = {"path": str(args.products),
+                                          "sha256": sha256_file(args.products)}
+        if args.preview is not None:
+            write_preview(args.preview, products)
+            report["products"]["preview"] = {"path": str(args.preview),
+                                             "sha256": sha256_file(args.preview),
+                                             "stretch_rms_units": [-3, 8]}
+        output = json.dumps(report, indent=2, allow_nan=False) + "\n"
+        if args.output is None:
+            print(output, end="")
+        else:
+            args.output.parent.mkdir(parents=True, exist_ok=True)
+            with args.output.open("x", encoding="utf-8") as stream:
+                stream.write(output)
+    except (OSError, ValueError, TypeError, KeyError, AttributeError, NoConvergence) as exc:
+        print(f"Background error: {exc}", file=sys.stderr)
+        return 3
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Known comet measurement toolkit")
     parser.add_argument("--version", action="version", version=version("comettrace"))
@@ -176,7 +220,20 @@ def main(argv: list[str] | None = None) -> int:
     project.add_argument("--output", type=Path, help="New JSON report")
     project.add_argument("--overlay", type=Path, help="New full-resolution PNG")
     project.add_argument("--roi", type=Path, help="New native-resolution ROI PNG")
+    background = commands.add_parser("background", help="Model FITS background and empirical noise")
+    background.add_argument("--projection", type=Path, required=True)
+    background.add_argument("--image", type=Path, help="Override image path; SHA-256 must match")
+    background.add_argument("--box-size", type=int, default=128)
+    background.add_argument("--filter-size", type=int, default=3)
+    background.add_argument("--source-sigma", type=float, default=5.0)
+    background.add_argument("--dilation", type=int, default=3)
+    background.add_argument("--protect-radius", type=int, default=16)
+    background.add_argument("--output", type=Path, help="New JSON report")
+    background.add_argument("--products", type=Path, help="New multi-extension FITS maps")
+    background.add_argument("--preview", type=Path, help="New diagnostic PNG")
     args = parser.parse_args(argv)
+    if args.command == "background":
+        return _background(args)
     if args.command == "project":
         return _project(args)
     if args.command == "ephemeris":
