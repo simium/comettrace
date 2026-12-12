@@ -10,8 +10,8 @@ readme = "README.md"
 license = {text = "MIT"}
 dependencies = ["astropy>=6.1", "numpy>=1.26", "astroquery>=0.4.11", "Pillow>=10"]
 [project.optional-dependencies]
-science = ["scipy"]
-dev = ["pytest"]
+science = ["scipy>=1.13", "photutils>=2.2,<4"]
+dev = ["pytest", "scipy>=1.13", "photutils>=2.2,<4"]
 [project.scripts]
 comettrace = "comettrace.cli:main"
 [tool.setuptools.packages.find]
