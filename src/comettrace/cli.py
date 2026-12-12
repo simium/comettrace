@@ -76,6 +76,29 @@ def _sequence(args: argparse.Namespace) -> int:
     return 0
 
 
+def _ephemeris(args: argparse.Namespace) -> int:
+    from comettrace.ephemeris import predict
+
+    try:
+        if args.output is not None and args.output.exists():
+            raise ValueError(f"Output already exists: {args.output}")
+        report = predict(args.sequence, args.config, args.cache_dir, comet=args.comet,
+                         record=args.record, allow_provisional=args.allow_provisional_epoch,
+                         fetch=args.fetch)
+        report["software_version"] = version("comettrace")
+        output = json.dumps(report, indent=2, allow_nan=False) + "\n"
+        if args.output is None:
+            print(output, end="")
+        else:
+            args.output.parent.mkdir(parents=True, exist_ok=True)
+            with args.output.open("x", encoding="utf-8") as stream:
+                stream.write(output)
+    except (OSError, ValueError, TypeError, KeyError, AttributeError) as exc:
+        print(f"Ephemeris error: {exc}", file=sys.stderr)
+        return 3
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Known comet measurement toolkit")
     parser.add_argument("--version", action="version", version=version("comettrace"))
@@ -91,7 +114,18 @@ def main(argv: list[str] | None = None) -> int:
     sequence.add_argument("--long-interval-s", type=float, default=25.0,
                           help="Flag start-to-start intervals exceeding this threshold")
     sequence.add_argument("--output", type=Path, help="New JSON report (will not overwrite)")
+    eph = commands.add_parser("ephemeris", help="Predict comet positions using JPL Horizons")
+    eph.add_argument("--comet", required=True, help="Exact comet designation")
+    eph.add_argument("--record", type=int, help="Explicit Horizons small-body record number")
+    eph.add_argument("--sequence", required=True, type=Path)
+    eph.add_argument("--config", type=Path, default=Path("config/observatory.local.toml"))
+    eph.add_argument("--cache-dir", type=Path, default=Path(".cache/horizons"))
+    eph.add_argument("--allow-provisional-epoch", action="store_true")
+    eph.add_argument("--fetch", action="store_true", help="Authorize sending epochs and observer location to JPL")
+    eph.add_argument("--output", type=Path, help="New JSON report (will not overwrite)")
     args = parser.parse_args(argv)
+    if args.command == "ephemeris":
+        return _ephemeris(args)
     if args.command == "sequence":
         return _sequence(args)
     if args.command == "inspect":
