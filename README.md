@@ -20,3 +20,7 @@ Predictions are never detections. Preserve original FITS files, distinguish obse
 ### Background modelling
 
 See [background modelling](docs/background.md) for the offline `background` command and optional FITS products.
+
+### Guided detection
+
+See [experimental guided detection](docs/detection.md) for the offline `detect` command, empirical filter scores and forced aperture measurements.

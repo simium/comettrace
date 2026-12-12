@@ -182,6 +182,46 @@ def _background(args: argparse.Namespace) -> int:
     return 0
 
 
+def _detect(args: argparse.Namespace) -> int:
+    try:
+        from comettrace.detection import analyze_detection
+        from comettrace.fitsio import sha256_file
+        from astropy.wcs import NoConvergence
+    except ImportError as exc:
+        print(f"Detection dependencies unavailable: {exc}; install .[science]", file=sys.stderr)
+        return 3
+    try:
+        paths = [p for p in (args.output, args.overlay) if p is not None]
+        if len({p.resolve() for p in paths}) != len(paths):
+            raise ValueError("Output paths must be distinct")
+        for path in paths:
+            if path.exists() or path.is_symlink():
+                raise ValueError(f"Output already exists: {path}")
+        report, preview = analyze_detection(
+            args.background, maps_path=args.maps, search_radius=args.search_radius,
+            control_radius=args.control_radius, scales=args.scales, threshold=args.threshold,
+            max_candidates=args.max_candidates, render=args.overlay is not None)
+        report["software_version"] = version("comettrace")
+        report["products"] = {}
+        if args.overlay is not None:
+            args.overlay.parent.mkdir(parents=True, exist_ok=True)
+            with args.overlay.open("xb") as stream:
+                preview.save(stream, format="PNG")
+            report["products"]["overlay"] = {"path": str(args.overlay),
+                                              "sha256": sha256_file(args.overlay)}
+        output = json.dumps(report, indent=2, allow_nan=False) + "\n"
+        if args.output is None:
+            print(output, end="")
+        else:
+            args.output.parent.mkdir(parents=True, exist_ok=True)
+            with args.output.open("x", encoding="utf-8") as stream:
+                stream.write(output)
+    except (OSError, ValueError, TypeError, KeyError, AttributeError, NoConvergence) as exc:
+        print(f"Detection error: {exc}", file=sys.stderr)
+        return 3
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Known comet measurement toolkit")
     parser.add_argument("--version", action="version", version=version("comettrace"))
@@ -231,7 +271,21 @@ def main(argv: list[str] | None = None) -> int:
     background.add_argument("--output", type=Path, help="New JSON report")
     background.add_argument("--products", type=Path, help="New multi-extension FITS maps")
     background.add_argument("--preview", type=Path, help="New diagnostic PNG")
+    detect = commands.add_parser("detect", help="Propose sources near predicted comet position")
+    detect.add_argument("--background", type=Path, required=True)
+    detect.add_argument("--maps", type=Path, help="Override background FITS path; SHA-256 must match")
+    detect.add_argument("--search-radius", type=float, default=64)
+    detect.add_argument("--control-radius", type=float, default=384)
+    detect.add_argument("--scales", type=float, nargs="+", default=[1., 2., 4., 8.],
+                        help="Gaussian standard deviations in pixels")
+    detect.add_argument("--threshold", type=float, default=5.0,
+                        help="Empirical filter score threshold, not Gaussian significance")
+    detect.add_argument("--max-candidates", type=int, default=30)
+    detect.add_argument("--output", type=Path, help="New JSON report")
+    detect.add_argument("--overlay", type=Path, help="New annotated search-area PNG")
     args = parser.parse_args(argv)
+    if args.command == "detect":
+        return _detect(args)
     if args.command == "background":
         return _background(args)
     if args.command == "project":
