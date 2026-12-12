@@ -40,3 +40,7 @@ See [paired injection experiments](docs/injection.md) for the offline `inject` c
 ### Relative registration
 
 See [star registration](docs/registration.md) for the offline `register` command, holdout checks and aligned FITS products.
+
+### Registered blink comparison
+
+See [blink comparison](docs/blink.md) for offline GIF and standalone HTML viewers of two registered observations.

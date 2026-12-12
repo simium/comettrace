@@ -379,6 +379,45 @@ def _register(args: argparse.Namespace) -> int:
     return 0
 
 
+def _blink(args: argparse.Namespace) -> int:
+    try:
+        from comettrace.blink import analyze_blink, write_gif, write_html
+        from comettrace.fitsio import sha256_file
+        from astropy.wcs import NoConvergence
+        paths = [p for p in (args.output, args.html, args.report) if p is not None]
+        if not paths:
+            raise ValueError("Specify --output, --html or --report")
+        if len({p.resolve() for p in paths}) != len(paths):
+            raise ValueError("Output paths must be distinct")
+        for path in paths:
+            if path.exists() or path.is_symlink():
+                raise ValueError(f"Output already exists: {path}")
+        report, frames = analyze_blink(
+            args.registration, aligned_path=args.aligned, region=args.region,
+            margin=args.margin, contrast=args.contrast, low=args.low, high=args.high,
+            interval_ms=args.interval_ms, markers=not args.no_markers)
+        report["software_version"] = version("comettrace")
+        report["products"] = {}
+        for key, path, writer in (("gif", args.output, write_gif), ("html", args.html, write_html)):
+            if path is not None:
+                writer(path, frames, report)
+                report["products"][key] = {"path": str(path), "sha256": sha256_file(path)}
+        output = json.dumps(report, indent=2, allow_nan=False) + "\n"
+        if args.report is None:
+            print(output, end="")
+        else:
+            args.report.parent.mkdir(parents=True, exist_ok=True)
+            with args.report.open("x", encoding="utf-8") as stream:
+                stream.write(output)
+    except ImportError as exc:
+        print(f"Blink dependencies unavailable: {exc}", file=sys.stderr)
+        return 3
+    except (OSError, ValueError, TypeError, KeyError, AttributeError, NoConvergence) as exc:
+        print(f"Blink error: {exc}", file=sys.stderr)
+        return 3
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Known comet measurement toolkit")
     parser.add_argument("--version", action="version", version=version("comettrace"))
@@ -487,7 +526,22 @@ def main(argv: list[str] | None = None) -> int:
     register.add_argument("--output", type=Path, help="New registration JSON")
     register.add_argument("--products", type=Path, help="New aligned multi-extension FITS")
     register.add_argument("--preview", type=Path, help="New paired PNG")
+    blink = commands.add_parser("blink", help="Visualize registered epochs offline")
+    blink.add_argument("--registration", type=Path, required=True)
+    blink.add_argument("--aligned", type=Path, help="Relocate aligned FITS product")
+    blink.add_argument("--region", choices=("predictions", "full"), default="predictions")
+    blink.add_argument("--margin", type=int, default=128)
+    blink.add_argument("--contrast", choices=("normalized", "fixed"), default="normalized")
+    blink.add_argument("--low", type=float, default=-3.)
+    blink.add_argument("--high", type=float, default=8.)
+    blink.add_argument("--interval-ms", type=int, default=700)
+    blink.add_argument("--no-markers", action="store_true")
+    blink.add_argument("--output", type=Path, help="New animated GIF")
+    blink.add_argument("--html", type=Path, help="New self-contained HTML viewer")
+    blink.add_argument("--report", type=Path, help="New JSON provenance report")
     args = parser.parse_args(argv)
+    if args.command == "blink":
+        return _blink(args)
     if args.command == "register":
         return _register(args)
     if args.command == "inject":
