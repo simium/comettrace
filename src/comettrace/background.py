@@ -4,6 +4,7 @@ import hashlib
 from importlib.metadata import version
 import json
 import math
+import os
 from pathlib import Path
 
 import numpy as np
@@ -238,7 +239,12 @@ def write_products(path: Path, products: BackgroundProducts, header, source_hash
             h["MBIT8"] = "Invalid RMS"
         extensions.append(fits.ImageHDU(data=data, header=h, name=name))
     path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("xb") as stream:
+    # Astropy does not recognize Python's "xb" file-object mode.
+    # Preserve exclusive creation at the OS level while exposing "wb" to Astropy.
+    def exclusive_opener(filename, flags):
+        return os.open(filename, flags | os.O_EXCL, 0o600)
+
+    with open(path, "wb", opener=exclusive_opener) as stream:
         fits.HDUList([primary, *extensions]).writeto(stream, checksum=True)
 
 

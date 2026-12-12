@@ -129,3 +129,24 @@ def test_mismatched_hash_and_coordinates(dataset):
         stream.write(b"changed")
     with pytest.raises(ValueError, match="SHA-256"):
         analyze_background(projection, box_size=32)
+
+
+def test_write_products_exclusive(tmp_path):
+    from comettrace.background import BackgroundProducts, write_products
+
+    path = tmp_path / "maps.fits"
+    plane = np.ones((16, 16), dtype=np.float32)
+    products = BackgroundProducts(plane, plane, plane, np.zeros(plane.shape, dtype=np.uint8))
+    write_products(path, products, fits.Header(), "a"*64)
+    before = path.read_bytes()
+    with fits.open(path, checksum=True) as hdul:
+        assert hdul["RESIDUAL"].data.shape == (16, 16)
+    with pytest.raises(FileExistsError):
+        write_products(path, products, fits.Header(), "b"*64)
+    assert path.read_bytes() == before
+    link = tmp_path / "dangling.fits"
+    missing = tmp_path / "missing.fits"
+    link.symlink_to(missing)
+    with pytest.raises(FileExistsError):
+        write_products(link, products, fits.Header(), "b"*64)
+    assert not missing.exists()
