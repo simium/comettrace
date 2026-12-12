@@ -146,7 +146,7 @@ def analyze_sequence(report: dict, *, long_interval_s: float = 25.0) -> dict:
         # A match is supporting evidence, not a universal camera requirement.
         last_match = None
         try:
-            last_match = abs((_time(t.get("date_obs"), _scale(t)) - frames[-1].start).sec) <= 1e-6
+            last_match = bool(abs((_time(t.get("date_obs"), _scale(t)) - frames[-1].start).sec) <= 1e-6)
         except ValueError:
             pass
         if last_match is not True:
