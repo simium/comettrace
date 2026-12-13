@@ -52,3 +52,7 @@ See [difference imaging](docs/difference.md) for the offline `difference` comman
 ### Comet-centered nightly stacking
 
 See [comet-centered stacking](docs/cometstack.md) for the offline `cometstack` command and paired empirical aperture measurements.
+
+### Signed difference stacking
+
+See [signed difference stacking](docs/signedstack.md) for the offline `signedstack` command and paired-control diagnostics.

@@ -1,4 +1,5 @@
 """Two-epoch comet-centered stacking of matched nightly images."""
+from contextlib import contextmanager
 import hashlib
 from importlib.metadata import version
 import json
@@ -159,7 +160,8 @@ def stack_nights(reference,moving,mask,predictions,*,radius=128,control_radius=3
     return report,{"REF_COMET":ref,"MOV_COMET":mov,"STACK":stack,"COUNT":count,"MASK":output_mask}
 
 
-def analyze_cometstack(difference:Path,*,matched_path=None,radius=128,control_radius=384,weight_mode="equal"):
+@contextmanager
+def open_matched(difference:Path,*,matched_path=None):
     raw=difference.read_bytes()
     source=json.loads(raw)
     if (source["schema_version"]!=1 or source["algorithm"]["name"]!="global_gaussian_psf_relative_flux_difference"
@@ -205,10 +207,15 @@ def analyze_cometstack(difference:Path,*,matched_path=None,radius=128,control_ra
             actual=project_point(wcs,p,shape[1],shape[0])
             if not actual["in_frame"] or math.hypot(actual["x_px"]-p["x_px"],actual["y_px"]-p["y_px"])>.001:
                 raise ValueError("Prediction does not match matched-map WCS")
+        yield source, hashlib.sha256(raw).hexdigest(), {"path":str(path),"sha256":digest}, predictions, dt, hdul
+
+
+def analyze_cometstack(difference:Path,*,matched_path=None,radius=128,control_radius=384,weight_mode="equal"):
+    with open_matched(difference,matched_path=matched_path) as (source,source_hash,meta,predictions,dt,hdul):
         result,maps=stack_nights(hdul["REF_MATCH"].data,hdul["MOV_MATCH"].data,hdul["MASK"].data,
                                  predictions,radius=radius,control_radius=control_radius,weight_mode=weight_mode)
-    report={"schema_version":1,"source_difference_sha256":hashlib.sha256(raw).hexdigest(),
-            "matched_maps":{"path":str(path),"sha256":digest},"targetname":source["targetname"],
+    report={"schema_version":1,"source_difference_sha256":source_hash,
+            "matched_maps":meta,"targetname":source["targetname"],
             "predictions":predictions,"moving_minus_reference_epoch_s":dt,
             "reference_grid_displacement_px":[predictions[1][k]-predictions[0][k] for k in ("x_px","y_px")],
             "relative_flux_scale":source["fit"]["moving_to_reference_scale"],
