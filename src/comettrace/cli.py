@@ -501,6 +501,47 @@ def _cometstack(args: argparse.Namespace) -> int:
     return 0
 
 
+def _signedstack(args: argparse.Namespace) -> int:
+    try:
+        from comettrace.signedstack import analyze_signedstack, write_products, write_preview
+        from comettrace.fitsio import sha256_file
+        from astropy.wcs import NoConvergence
+    except ImportError as exc:
+        print(f"Signed stack dependencies unavailable: {exc}; install .[science]", file=sys.stderr)
+        return 3
+    try:
+        paths = [p for p in (args.output, args.products, args.preview) if p is not None]
+        if len({p.resolve() for p in paths}) != len(paths):
+            raise ValueError("Output paths must be distinct")
+        for path in paths:
+            if path.exists() or path.is_symlink():
+                raise ValueError(f"Output already exists: {path}")
+        report, maps = analyze_signedstack(
+            args.difference, matched_path=args.matched, radius=args.radius,
+            control_radius=args.control_radius)
+        report["software_version"] = version("comettrace")
+        report["products"] = {}
+        if args.products is not None:
+            write_products(args.products, maps, report)
+            report["products"]["fits"] = {"path": str(args.products), "sha256": sha256_file(args.products)}
+        if args.preview is not None:
+            display = write_preview(args.preview, maps, report)
+            report["products"]["preview"] = {"path": str(args.preview),
+                                              "sha256": sha256_file(args.preview), **display}
+        output = json.dumps(report, indent=2, allow_nan=False) + "\n"
+        if args.output is None:
+            print(output, end="")
+        else:
+            args.output.parent.mkdir(parents=True, exist_ok=True)
+            with args.output.open("x", encoding="utf-8") as stream:
+                stream.write(output)
+    except (OSError, ValueError, TypeError, KeyError, AttributeError, NoConvergence) as exc:
+        print(f"Signed stack error: {exc}", file=sys.stderr)
+        return 3
+    return 0
+
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Known comet measurement toolkit")
     parser.add_argument("--version", action="version", version=version("comettrace"))
@@ -638,7 +679,17 @@ def main(argv: list[str] | None = None) -> int:
     cometstack.add_argument("--output", type=Path, help="New comet stack JSON")
     cometstack.add_argument("--products", type=Path, help="New comet-centered FITS")
     cometstack.add_argument("--preview", type=Path, help="New three-panel PNG")
+    signedstack = commands.add_parser("signedstack", help="Combine opposite-sign comet difference cutouts")
+    signedstack.add_argument("--difference", type=Path, required=True)
+    signedstack.add_argument("--matched", type=Path, help="Relocate matched FITS product")
+    signedstack.add_argument("--radius", type=int, default=128)
+    signedstack.add_argument("--control-radius", type=int, default=384)
+    signedstack.add_argument("--output", type=Path, help="New signed stack JSON")
+    signedstack.add_argument("--products", type=Path, help="New signed stack FITS")
+    signedstack.add_argument("--preview", type=Path, help="New three-panel PNG")
     args = parser.parse_args(argv)
+    if args.command == "signedstack":
+        return _signedstack(args)
     if args.command == "cometstack":
         return _cometstack(args)
     if args.command == "difference":
